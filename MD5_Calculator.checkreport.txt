@@ -1,0 +1,16 @@
+﻿MD5 Verification Report
+=======================
+Generated: 2026-06-14 00:00:52
+MD5 File: C:\Users\[UserName]\MD5_Calculator\MD5_Calculator.md5
+
+Total entries to verify: 1
+
+
+Verification Summary:
+  Files verified OK: 1
+  Files with mismatches: 0
+  Files missing: 0
+  Errors encountered: 0
+
+Detailed Results:
+OK - .\README.md
