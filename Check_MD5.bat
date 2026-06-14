@@ -74,7 +74,6 @@ break > "%TempScript%"
 >> "%TempScript%" echo             if ^(-not ^(Test-Path $FullFilePath -PathType Leaf^)^) {
 >> "%TempScript%" echo                 $MissingCount++
 >> "%TempScript%" echo                 $VerificationResults += ^('MISSING - ' + $FilePath^)
->> "%TempScript%" echo                 $ReportContent += ^('MISSING: ' + $FilePath^)
 >> "%TempScript%" echo                 $ProcessedCount++
 >> "%TempScript%" echo                 continue
 >> "%TempScript%" echo             }
@@ -86,10 +85,9 @@ break > "%TempScript%"
 >> "%TempScript%" echo             } else {
 >> "%TempScript%" echo                 $MismatchCount++
 >> "%TempScript%" echo                 $VerificationResults += ^('MISMATCH - ' + $FilePath^)
->> "%TempScript%" echo                 $ReportContent += ^('MISMATCH: ' + $FilePath^)
->> "%TempScript%" echo                 $ReportContent += ^('  Expected: ' + $ExpectedMD5^)
->> "%TempScript%" echo                 $ReportContent += ^('  Actual:   ' + $CurrentMD5^)
->> "%TempScript%" echo                 $ReportContent += ''
+>> "%TempScript%" echo                 $VerificationResults += ^('  Expected: ' + $ExpectedMD5^)
+>> "%TempScript%" echo                 $VerificationResults += ^('  Actual:   ' + $CurrentMD5^)
+>> "%TempScript%" echo                 $VerificationResults += ''
 >> "%TempScript%" echo             }
 >> "%TempScript%" echo             $ProcessedCount++
 >> "%TempScript%" echo         } catch {
