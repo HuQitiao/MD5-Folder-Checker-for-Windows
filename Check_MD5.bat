@@ -44,61 +44,87 @@ break > "%TempScript%"
 >> "%TempScript%" echo     }
 >> "%TempScript%" echo     $ReportContent += ^('Total entries to verify: ' + $MD5Entries.Count^)
 >> "%TempScript%" echo     $ReportContent += ''
+>> "%TempScript%" echo     $BaseDir = Split-Path -Parent $MD5File
+>> "%TempScript%" echo     $ThreadCount = [Environment]::ProcessorCount
+>> "%TempScript%" echo     $RunspacePool = [runspacefactory]::CreateRunspacePool^(1, $ThreadCount^)
+>> "%TempScript%" echo     $RunspacePool.Open^(^)
+>> "%TempScript%" echo     $ScriptBlock = {
+>> "%TempScript%" echo         param^($ExpectedMD5, $FilePath, $FullFilePath^)
+>> "%TempScript%" echo         $r = @{ Status = ''; FilePath = $FilePath; Expected = $ExpectedMD5; Actual = ''; ErrMsg = '' }
+>> "%TempScript%" echo         try {
+>> "%TempScript%" echo             if ^(-not ^(Test-Path $FullFilePath -PathType Leaf^)^) {
+>> "%TempScript%" echo                 $r.Status = 'MISSING'
+>> "%TempScript%" echo             } else {
+>> "%TempScript%" echo                 $r.Actual = ^(Get-FileHash -Path $FullFilePath -Algorithm MD5^).Hash.ToUpper^(^)
+>> "%TempScript%" echo                 $r.Status = if ^($r.Actual -eq $ExpectedMD5^) { 'OK' } else { 'MISMATCH' }
+>> "%TempScript%" echo             }
+>> "%TempScript%" echo         } catch {
+>> "%TempScript%" echo             $r.Status = 'ERROR'
+>> "%TempScript%" echo             $r.ErrMsg = $_.Exception.Message
+>> "%TempScript%" echo         }
+>> "%TempScript%" echo         return $r
+>> "%TempScript%" echo     }
+>> "%TempScript%" echo     $Jobs = [System.Collections.Generic.List[hashtable]]::new^(^)
+>> "%TempScript%" echo     $FormatErrors = [System.Collections.Generic.List[string]]::new^(^)
+>> "%TempScript%" echo     foreach ^($Entry in $MD5Entries^) {
+>> "%TempScript%" echo         $Entry = $Entry.Trim^(^)
+>> "%TempScript%" echo         if ^([string]::IsNullOrWhiteSpace^($Entry^)^) { continue }
+>> "%TempScript%" echo         $Parts = $Entry -split '\s+', 2
+>> "%TempScript%" echo         if ^($Parts.Count -ne 2^) {
+>> "%TempScript%" echo             $FormatErrors.Add^('WARNING: Invalid entry format: ' + $Entry^)
+>> "%TempScript%" echo             continue
+>> "%TempScript%" echo         }
+>> "%TempScript%" echo         $ExpectedMD5 = $Parts[0].ToUpper^(^)
+>> "%TempScript%" echo         $FilePath = $Parts[1].Trim^(^)
+>> "%TempScript%" echo         $FullFilePath = Join-Path $BaseDir $FilePath
+>> "%TempScript%" echo         $PS = [powershell]::Create^(^)
+>> "%TempScript%" echo         $PS.RunspacePool = $RunspacePool
+>> "%TempScript%" echo         [void]$PS.AddScript^($ScriptBlock^).AddArgument^($ExpectedMD5^).AddArgument^($FilePath^).AddArgument^($FullFilePath^)
+>> "%TempScript%" echo         $Handle = $PS.BeginInvoke^(^)
+>> "%TempScript%" echo         $Jobs.Add^(@{ PS = $PS; Handle = $Handle }^)
+>> "%TempScript%" echo     }
+>> "%TempScript%" echo     $TotalCount = $Jobs.Count + $FormatErrors.Count
+>> "%TempScript%" echo     $LastPct = -1
+>> "%TempScript%" echo     while ^($true^) {
+>> "%TempScript%" echo         $done = ^($Jobs ^| Where-Object { $_.Handle.IsCompleted }^).Count
+>> "%TempScript%" echo         $pct = if ^($TotalCount -gt 0^) { [int]^(^($done * 100^) / $TotalCount^) } else { 100 }
+>> "%TempScript%" echo         if ^($pct -ne $LastPct^) {
+>> "%TempScript%" echo             Write-Progress -Activity 'Checking MD5' -Status ^('Processing ' + $done + ' of ' + $TotalCount^) -PercentComplete $pct
+>> "%TempScript%" echo             $LastPct = $pct
+>> "%TempScript%" echo         }
+>> "%TempScript%" echo         if ^($done -eq $Jobs.Count^) { break }
+>> "%TempScript%" echo         Start-Sleep -Milliseconds 100
+>> "%TempScript%" echo     }
+>> "%TempScript%" echo     Write-Progress -Activity 'Checking MD5' -Completed
 >> "%TempScript%" echo     $VerifiedCount = 0
 >> "%TempScript%" echo     $MismatchCount = 0
 >> "%TempScript%" echo     $MissingCount = 0
->> "%TempScript%" echo     $ErrorCount = 0
->> "%TempScript%" echo     $VerificationResults = @^(^)
->> "%TempScript%" echo     $ProcessedCount = 0
->> "%TempScript%" echo     $TotalCount = $MD5Entries.Count
->> "%TempScript%" echo     foreach ^($Entry in $MD5Entries^) {
->> "%TempScript%" echo         $Entry = $Entry.Trim^(
->> "%TempScript%" echo         ^)
->> "%TempScript%" echo         if ^([string]::IsNullOrWhiteSpace^($Entry^)^) { continue }
->> "%TempScript%" echo         $PercentComplete = [int]^((^($ProcessedCount * 100^) / $TotalCount^)^)
->> "%TempScript%" echo         Write-Progress -Activity 'Checking MD5' -Status ^('Processing ' + ^($ProcessedCount + 1^) + ' of ' + $TotalCount^) -PercentComplete $PercentComplete
->> "%TempScript%" echo         $Parts = $Entry -split '\s+', 2
->> "%TempScript%" echo         if ^($Parts.Count -ne 2^) {
->> "%TempScript%" echo             $ReportContent += ^('WARNING: Invalid entry format: ' + $Entry^)
->> "%TempScript%" echo             $ErrorCount++
->> "%TempScript%" echo             $ProcessedCount++
->> "%TempScript%" echo             continue
->> "%TempScript%" echo         }
->> "%TempScript%" echo         $ExpectedMD5 = $Parts[0].ToUpper^(
->> "%TempScript%" echo         ^)
->> "%TempScript%" echo         $FilePath = $Parts[1].Trim^(
->> "%TempScript%" echo         ^)
->> "%TempScript%" echo         try {
->> "%TempScript%" echo             $BaseDir = Split-Path -Parent $MD5File
->> "%TempScript%" echo             $FullFilePath = Join-Path $BaseDir $FilePath
->> "%TempScript%" echo             if ^(-not ^(Test-Path $FullFilePath -PathType Leaf^)^) {
->> "%TempScript%" echo                 $MissingCount++
->> "%TempScript%" echo                 $VerificationResults += ^('MISSING - ' + $FilePath^)
->> "%TempScript%" echo                 $ProcessedCount++
->> "%TempScript%" echo                 continue
->> "%TempScript%" echo             }
->> "%TempScript%" echo             $CurrentMD5 = ^(Get-FileHash -Path $FullFilePath -Algorithm MD5^).Hash.ToUpper^(
->> "%TempScript%" echo             ^)
->> "%TempScript%" echo             if ^($CurrentMD5 -eq $ExpectedMD5^) {
->> "%TempScript%" echo                 $VerifiedCount++
->> "%TempScript%" echo                 $VerificationResults += ^('OK - ' + $FilePath^)
->> "%TempScript%" echo             } else {
+>> "%TempScript%" echo     $ErrorCount = $FormatErrors.Count
+>> "%TempScript%" echo     $VerificationResults = [System.Collections.Generic.List[string]]::new^(^)
+>> "%TempScript%" echo     foreach ^($j in $Jobs^) {
+>> "%TempScript%" echo         $r = $j.PS.EndInvoke^($j.Handle^)[0]
+>> "%TempScript%" echo         $j.PS.Dispose^(^)
+>> "%TempScript%" echo         switch ^($r.Status^) {
+>> "%TempScript%" echo             'OK'       { $VerifiedCount++; $VerificationResults.Add^('OK - ' + $r.FilePath^) }
+>> "%TempScript%" echo             'MISSING'  { $MissingCount++;  $VerificationResults.Add^('MISSING - ' + $r.FilePath^) }
+>> "%TempScript%" echo             'MISMATCH' {
 >> "%TempScript%" echo                 $MismatchCount++
->> "%TempScript%" echo                 $VerificationResults += ^('MISMATCH - ' + $FilePath^)
->> "%TempScript%" echo                 $VerificationResults += ^('  Expected: ' + $ExpectedMD5^)
->> "%TempScript%" echo                 $VerificationResults += ^('  Actual:   ' + $CurrentMD5^)
->> "%TempScript%" echo                 $VerificationResults += ''
+>> "%TempScript%" echo                 $VerificationResults.Add^('MISMATCH - ' + $r.FilePath^)
+>> "%TempScript%" echo                 $VerificationResults.Add^('  Expected: ' + $r.Expected^)
+>> "%TempScript%" echo                 $VerificationResults.Add^('  Actual:   ' + $r.Actual^)
+>> "%TempScript%" echo                 $VerificationResults.Add^(''  ^)
 >> "%TempScript%" echo             }
->> "%TempScript%" echo             $ProcessedCount++
->> "%TempScript%" echo         } catch {
->> "%TempScript%" echo             $ErrorCount++
->> "%TempScript%" echo             $ReportContent += ^('ERROR: Failed to process file: ' + $FilePath^)
->> "%TempScript%" echo             $ReportContent += ^('  Details: ' + $_.Exception.Message^)
->> "%TempScript%" echo             $ReportContent += ''
->> "%TempScript%" echo             $ProcessedCount++
+>> "%TempScript%" echo             'ERROR'    {
+>> "%TempScript%" echo                 $ErrorCount++
+>> "%TempScript%" echo                 $VerificationResults.Add^('ERROR: Failed to process file: ' + $r.FilePath^)
+>> "%TempScript%" echo                 $VerificationResults.Add^('  Details: ' + $r.ErrMsg^)
+>> "%TempScript%" echo                 $VerificationResults.Add^(''  ^)
+>> "%TempScript%" echo             }
 >> "%TempScript%" echo         }
 >> "%TempScript%" echo     }
->> "%TempScript%" echo     Write-Progress -Activity 'Checking MD5' -Completed
+>> "%TempScript%" echo     $RunspacePool.Close^(^)
+>> "%TempScript%" echo     $RunspacePool.Dispose^(^)
+>> "%TempScript%" echo     foreach ^($line in $FormatErrors^) { $ReportContent += $line }
 >> "%TempScript%" echo     $ReportContent += ''
 >> "%TempScript%" echo     $ReportContent += 'Verification Summary:'
 >> "%TempScript%" echo     $ReportContent += ^('  Files verified OK: ' + $VerifiedCount^)

@@ -27,26 +27,59 @@ break > "%TempScript%"
 >> "%TempScript%" echo     }
 >> "%TempScript%" echo     $ReportContent += ^('Total files found: ' + $Files.Count^)
 >> "%TempScript%" echo     $ReportContent += ''
->> "%TempScript%" echo     $MD5Results = @^(^)
->> "%TempScript%" echo     $ProcessedCount = 0
->> "%TempScript%" echo     $ErrorCount = 0
->> "%TempScript%" echo     $TotalCount = $Files.Count
->> "%TempScript%" echo     foreach ^($File in $Files^) {
+>> "%TempScript%" echo     $ThreadCount = [Environment]::ProcessorCount
+>> "%TempScript%" echo     $RunspacePool = [runspacefactory]::CreateRunspacePool^(1, $ThreadCount^)
+>> "%TempScript%" echo     $RunspacePool.Open^(^)
+>> "%TempScript%" echo     $ScriptBlock = {
+>> "%TempScript%" echo         param^($FullPath, $RelativePath^)
+>> "%TempScript%" echo         $r = @{ RelativePath = $RelativePath; FullPath = $FullPath; MD5 = ''; ErrMsg = '' }
 >> "%TempScript%" echo         try {
->> "%TempScript%" echo             $PercentComplete = [int]^((^($ProcessedCount * 100^) / $TotalCount^)^)
->> "%TempScript%" echo             Write-Progress -Activity 'Generating MD5' -Status ^('Processing ' + ^($ProcessedCount + 1^) + ' of ' + $TotalCount + ': ' + $File.Name^) -PercentComplete $PercentComplete
->> "%TempScript%" echo             $RelativePath = '.\' + $File.FullName.Substring^($SourceFolder.Length^).TrimStart^('\'^)
->> "%TempScript%" echo             $MD5 = ^(Get-FileHash -Path $File.FullName -Algorithm MD5^).Hash
->> "%TempScript%" echo             $MD5Results += ^($MD5 + ' ' + $RelativePath^)
->> "%TempScript%" echo             $ProcessedCount++
+>> "%TempScript%" echo             $r.MD5 = ^(Get-FileHash -Path $FullPath -Algorithm MD5^).Hash
 >> "%TempScript%" echo         } catch {
->> "%TempScript%" echo             $ErrorCount++
->> "%TempScript%" echo             $ReportContent += ^('ERROR: Failed to process file: ' + $File.FullName^)
->> "%TempScript%" echo             $ReportContent += ^('  Details: ' + $_.Exception.Message^)
->> "%TempScript%" echo             $ReportContent += ''
+>> "%TempScript%" echo             $r.ErrMsg = $_.Exception.Message
 >> "%TempScript%" echo         }
+>> "%TempScript%" echo         return $r
+>> "%TempScript%" echo     }
+>> "%TempScript%" echo     $Jobs = [System.Collections.Generic.List[hashtable]]::new^(^)
+>> "%TempScript%" echo     foreach ^($File in $Files^) {
+>> "%TempScript%" echo         $RelativePath = '.\' + $File.FullName.Substring^($SourceFolder.Length^).TrimStart^('\'^)
+>> "%TempScript%" echo         $PS = [powershell]::Create^(^)
+>> "%TempScript%" echo         $PS.RunspacePool = $RunspacePool
+>> "%TempScript%" echo         [void]$PS.AddScript^($ScriptBlock^).AddArgument^($File.FullName^).AddArgument^($RelativePath^)
+>> "%TempScript%" echo         $Handle = $PS.BeginInvoke^(^)
+>> "%TempScript%" echo         $Jobs.Add^(@{ PS = $PS; Handle = $Handle }^)
+>> "%TempScript%" echo     }
+>> "%TempScript%" echo     $TotalCount = $Jobs.Count
+>> "%TempScript%" echo     $LastPct = -1
+>> "%TempScript%" echo     while ^($true^) {
+>> "%TempScript%" echo         $done = ^($Jobs ^| Where-Object { $_.Handle.IsCompleted }^).Count
+>> "%TempScript%" echo         $pct = if ^($TotalCount -gt 0^) { [int]^(^($done * 100^) / $TotalCount^) } else { 100 }
+>> "%TempScript%" echo         if ^($pct -ne $LastPct^) {
+>> "%TempScript%" echo             Write-Progress -Activity 'Generating MD5' -Status ^('Processing ' + $done + ' of ' + $TotalCount^) -PercentComplete $pct
+>> "%TempScript%" echo             $LastPct = $pct
+>> "%TempScript%" echo         }
+>> "%TempScript%" echo         if ^($done -eq $TotalCount^) { break }
+>> "%TempScript%" echo         Start-Sleep -Milliseconds 100
 >> "%TempScript%" echo     }
 >> "%TempScript%" echo     Write-Progress -Activity 'Generating MD5' -Completed
+>> "%TempScript%" echo     $MD5Results = [System.Collections.Generic.List[string]]::new^(^)
+>> "%TempScript%" echo     $ProcessedCount = 0
+>> "%TempScript%" echo     $ErrorCount = 0
+>> "%TempScript%" echo     foreach ^($j in $Jobs^) {
+>> "%TempScript%" echo         $r = $j.PS.EndInvoke^($j.Handle^)[0]
+>> "%TempScript%" echo         $j.PS.Dispose^(^)
+>> "%TempScript%" echo         if ^($r.ErrMsg -ne ''  ^) {
+>> "%TempScript%" echo             $ErrorCount++
+>> "%TempScript%" echo             $ReportContent += ^('ERROR: Failed to process file: ' + $r.FullPath^)
+>> "%TempScript%" echo             $ReportContent += ^('  Details: ' + $r.ErrMsg^)
+>> "%TempScript%" echo             $ReportContent += ''
+>> "%TempScript%" echo         } else {
+>> "%TempScript%" echo             $MD5Results.Add^($r.MD5 + ' ' + $r.RelativePath^)
+>> "%TempScript%" echo             $ProcessedCount++
+>> "%TempScript%" echo         }
+>> "%TempScript%" echo     }
+>> "%TempScript%" echo     $RunspacePool.Close^(^)
+>> "%TempScript%" echo     $RunspacePool.Dispose^(^)
 >> "%TempScript%" echo     $ReportContent += 'Processing Summary:'
 >> "%TempScript%" echo     $ReportContent += ^('  Successfully processed: ' + $ProcessedCount + ' files'^)
 >> "%TempScript%" echo     $ReportContent += ^('  Errors encountered: ' + $ErrorCount^)

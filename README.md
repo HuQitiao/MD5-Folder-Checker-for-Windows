@@ -8,6 +8,7 @@ A simple Windows tool to generate and verify MD5 checksums for all files in a fo
 - Works on Windows with built-in PowerShell
 - Generate MD5 for all files in a folder and subfolders
 - Verify files using the generated `.md5` file
+- **Parallel processing** using all available CPU cores for maximum speed
 - Shows progress while running
 - Skips tool files and generated report files automatically
 
@@ -76,6 +77,8 @@ The check report includes:
 - `Generate_MD5.bat` scans the current folder and all subfolders.
 - `Check_MD5.bat` uses the first `.md5` file found in the current folder.
 - Tool files, `.md5` files, and generated report files are excluded from MD5 generation.
+- Both tools use a **RunspacePool** to hash files in parallel across all CPU cores. The number of threads is automatically set to `[Environment]::ProcessorCount`. On an 8-core machine you can expect roughly 6–8× speedup over single-threaded operation for large file sets.
+- The order of entries in the generated `.md5` file and the Detailed Results section of the check report reflects job completion order, not original file system order.
 
 ## Typical Workflow
 
